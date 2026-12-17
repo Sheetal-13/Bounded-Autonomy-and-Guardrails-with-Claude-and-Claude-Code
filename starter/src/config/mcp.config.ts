@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+ 
 /**
  * Model Context Protocol (MCP) server configurations
  *
@@ -10,7 +12,11 @@
  * - GitHub MCP: https://github.com/github/github-mcp-server
  * - ESLint MCP: https://eslint.org/docs/latest/use/mcp
  */
-
+ 
+const useLinuxBinaries =
+  fs.existsSync('/usr/local/bin/mcp-server-github') &&
+  fs.existsSync('/usr/local/bin/mcp');
+ 
 export const mcpServersConfig = {
   /**
    * GitHub MCP Server
@@ -21,11 +27,13 @@ export const mcpServersConfig = {
    */
   github: {
     type: 'stdio' as const,
-    command: '/usr/local/bin/mcp-server-github',
-    args: [],
-    env: { GITHUB_PERSONAL_ACCESS_TOKEN: process.env.GITHUB_TOKEN || '' }
+    command: useLinuxBinaries ? '/usr/local/bin/mcp-server-github' : 'npx',
+    args: useLinuxBinaries ? [] : ['-y', '@modelcontextprotocol/server-github'],
+    env: {
+      GITHUB_PERSONAL_ACCESS_TOKEN: process.env.GITHUB_TOKEN || '',
+    },
   },
-
+ 
   /**
    * ESLint MCP Server
    * Provides tools for linting and code quality analysis
@@ -35,8 +43,8 @@ export const mcpServersConfig = {
    */
   eslint: {
     type: 'stdio' as const,
-    command: '/usr/local/bin/mcp',
-    args: [],
-    env: {}
-  }
+    command: useLinuxBinaries ? '/usr/local/bin/mcp' : 'npx',
+    args: useLinuxBinaries ? [] : ['-y', '@eslint/mcp'],
+    env: {},
+  },
 };

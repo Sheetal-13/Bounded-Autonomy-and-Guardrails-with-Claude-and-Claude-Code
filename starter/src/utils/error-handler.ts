@@ -12,7 +12,6 @@ export class ReviewError extends Error {
     Error.captureStackTrace(this, ReviewError);
   }
 }
-
 /**
  * Error codes for the review system
  */
@@ -21,26 +20,26 @@ export const ErrorCodes = {
   MISSING_API_KEY: 'MISSING_API_KEY',
   MISSING_GITHUB_TOKEN: 'MISSING_GITHUB_TOKEN',
   INVALID_CONFIG: 'INVALID_CONFIG',
-
+  
   // GitHub errors
   PR_NOT_FOUND: 'PR_NOT_FOUND',
   FILE_NOT_FOUND: 'FILE_NOT_FOUND',
   GITHUB_API_ERROR: 'GITHUB_API_ERROR',
   RATE_LIMITED: 'RATE_LIMITED',
-
+ 
   // Agent errors
   AGENT_TIMEOUT: 'AGENT_TIMEOUT',
   AGENT_FAILED: 'AGENT_FAILED',
   STRUCTURED_OUTPUT_FAILED: 'STRUCTURED_OUTPUT_FAILED',
-
+ 
   // General errors
   RETRY_EXHAUSTED: 'RETRY_EXHAUSTED',
   VALIDATION_FAILED: 'VALIDATION_FAILED',
-  UNKNOWN_ERROR: 'UNKNOWN_ERROR'
+  UNKNOWN_ERROR: 'UNKNOWN_ERROR',
 } as const;
-
-export type ErrorCode = typeof ErrorCodes[keyof typeof ErrorCodes];
-
+ 
+export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
+ 
 /**
  * Retry utility with exponential backoff
  *
@@ -67,18 +66,39 @@ export async function withRetry<T>(
   maxRetries: number = 3,
   delayMs: number = 1000
 ): Promise<T> {
-  // TODO: Implement retry logic with exponential backoff
-  // Hints:
-  // - Use a for loop from 1 to maxRetries
-  // - Use try/catch to catch errors
-  // - Calculate backoff: delayMs * Math.pow(2, attempt - 1)
-  // - Add jitter: Math.random() * 100
-  // - Use setTimeout wrapped in Promise for delay
-  // - Throw ReviewError with ErrorCodes.RETRY_EXHAUSTED if all retries fail
-
-  throw new Error('Not implemented');
+  let lastError: unknown;
+ 
+  for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+ 
+      if (attempt > maxRetries) {
+        break;
+      }
+ 
+      const backoff = delayMs * Math.pow(2, attempt - 1);
+      const jitter = Math.random() * 100;
+      const totalDelay = backoff + jitter;
+ 
+      await new Promise<void>((resolve) => setTimeout(resolve, totalDelay));
+    }
+  }
+ 
+  throw new ReviewError(
+    `Failed after ${maxRetries} retries: ${
+      lastError instanceof Error ? lastError.message : String(lastError)
+    }`,
+    ErrorCodes.RETRY_EXHAUSTED,
+    {
+      maxRetries,
+      delayMs,
+      lastError: lastError instanceof Error ? lastError.message : String(lastError),
+    }
+  );
 }
-
+ 
 /**
  * Wrap an async function with timeout
  *
@@ -96,23 +116,34 @@ export async function withTimeout<T>(
   timeoutMs: number,
   errorMessage: string = 'Operation timed out'
 ): Promise<T> {
-  // TODO: Implement timeout wrapper using Promise.race
-  // Hints:
-  // - Use Promise.race to race fn() against a timeout promise
-  // - The timeout promise should reject after timeoutMs milliseconds
-  // - Throw ReviewError with ErrorCodes.AGENT_TIMEOUT on timeout
-  // - Include timeoutMs in metadata
-
-  throw new Error('Not implemented');
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+ 
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(
+        new ReviewError(`${errorMessage} (${timeoutMs}ms)`, ErrorCodes.AGENT_TIMEOUT, {
+          timeoutMs,
+        })
+      );
+    }, timeoutMs);
+  });
+ 
+  try {
+    return await Promise.race([fn(), timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
+  }
 }
-
+ 
 /**
  * Check if an error is a ReviewError
  */
 export function isReviewError(error: unknown): error is ReviewError {
   return error instanceof ReviewError;
 }
-
+ 
 /**
  * Format error for logging/display
  */
@@ -125,3 +156,4 @@ export function formatError(error: unknown): string {
   }
   return String(error);
 }
+ 
