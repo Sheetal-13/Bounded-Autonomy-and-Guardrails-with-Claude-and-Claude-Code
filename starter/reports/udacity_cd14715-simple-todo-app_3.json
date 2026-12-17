@@ -1,0 +1,395 @@
+{
+  "pullRequest": {
+    "owner": "udacity",
+    "repo": "cd14715-simple-todo-app",
+    "number": 3
+  },
+  "fileReviews": [
+    {
+      "file": "src/premium.ts",
+      "codeQuality": {
+        "file": "src/premium.ts",
+        "issues": [
+          {
+            "line": 20,
+            "severity": "critical",
+            "category": "security",
+            "description": "Cardholder Data Not Encrypted: Full card numbers, expiry dates, and CVVs are transmitted and stored in memory without encryption. Violates PCI DSS Level 1 compliance requirements. Card object remains in memory and could be accidentally logged.",
+            "suggestion": "NEVER store full credit card numbers. Implement tokenization service (Stripe, Square) that returns a token. Store only token and masked card data (last 4 digits). Use AES-256-GCM encryption for any sensitive data."
+          },
+          {
+            "line": 108,
+            "severity": "critical",
+            "category": "security",
+            "description": "SQL Injection via JSON.stringify: While parameterized queries prevent direct SQL injection, deserialization of untrusted JSON without validation can lead to prototype pollution attacks.",
+            "suggestion": "Validate feature arrays against whitelist BEFORE JSON conversion. Create FEATURE_WHITELIST constant with allowed features per tier. Use JSON schema validator (zod, joi) to enforce strict structure."
+          },
+          {
+            "line": 73,
+            "severity": "high",
+            "category": "security",
+            "description": "Missing Luhn Algorithm Validation: Card validation only checks length === 16, missing Luhn check. Attackers can submit invalid card numbers that pass validation. CVV length check allows both 3 and 4 without card type verification.",
+            "suggestion": "Implement Luhn algorithm: sum digits (double every second from right, subtract 9 if >9). Valid if sum % 10 === 0. Use npm package 'credit-card-type' to detect card type and validate CVV length accordingly."
+          },
+          {
+            "line": 85,
+            "severity": "high",
+            "category": "security",
+            "description": "Hardcoded Pricing Configuration: Pricing tiers, tax rate, and processing fee are hardcoded. Changing prices requires code deployment. No ability for A/B testing or region-specific pricing.",
+            "suggestion": "Move PRICING, TAX_RATE, PROCESSING_FEE to environment variables or database config table. Load at startup via config module. Create pricing service querying 'SELECT * FROM pricing_config WHERE region = ? AND active = true'."
+          },
+          {
+            "line": 56,
+            "severity": "high",
+            "category": "security",
+            "description": "Insufficient Expiry Date Validation: Regex doesn't validate year bounds. Code parses year as '2000 + parseInt(year)' but doesn't check if year is reasonable. User could input '00/99' (year 2099) or '00/00' (year 2000).",
+            "suggestion": "Add year bounds validation: const currentYear = new Date().getFullYear() % 100; ensure year >= currentYear && year < currentYear + 20. Use date-fns for robust date parsing."
+          },
+          {
+            "line": 30,
+            "severity": "high",
+            "category": "security",
+            "description": "Race Condition - Missing Transactions: processPremiumPayment() lacks database transaction wrapper. If chargeCard() succeeds but upgradeUserSubscription() fails, customer is charged but subscription not updated. No idempotency key prevents duplicate charges on retry.",
+            "suggestion": "Wrap in database transaction: BEGIN; charge; UPDATE subscriptions; COMMIT;. Store idempotency_key (UUID) in payments table UNIQUE constraint. Return idempotency_key to client for safe retries."
+          },
+          {
+            "line": 48,
+            "severity": "high",
+            "category": "security",
+            "description": "Missing Input Validation: userId parameter not validated before database queries. If userId comes from user input without sanitization, it could bypass user-to-subscription ownership checks. No type guard ensures valid format.",
+            "suggestion": "Validate userId format: import { validate as validateUUID } from 'uuid'; if (!validateUUID(userId)) throw new Error('Invalid userId'). Verify parameterization in all queries."
+          },
+          {
+            "line": 100,
+            "severity": "medium",
+            "category": "security",
+            "description": "Weak Exception Handling: chargeCard() catches all errors with generic console.error() and returns false. Error details not logged with context (userId, amount, timestamp). PaymentDetails object could be accidentally logged.",
+            "suggestion": "Implement structured error logging: logger.error('Payment failed', { userId, amount, lastFour, reason }). Distinguish error types for retry logic. Alert ops team on repeated failures."
+          },
+          {
+            "line": 98,
+            "severity": "medium",
+            "category": "security",
+            "description": "Missing Rollback Mechanism: No rollback if upgradeUserSubscription() fails after successful payment. User loses money with no subscription access. No explicit transaction management in async flow.",
+            "suggestion": "Use database transactions with explicit rollback: BEGIN; execute payment; execute subscription; COMMIT. Use try/catch with finally to ensure rollback."
+          },
+          {
+            "line": 118,
+            "severity": "medium",
+            "category": "performance",
+            "description": "N+1 Query Pattern: hasFeatureAccess() queries database for EVERY feature check. If client calls for 10 features, 10 database queries execute instead of 1. No caching or batch query support.",
+            "suggestion": "Implement caching: query once per userId via getUserSubscription(). Create batch function: hasMultipleFeatures(userId, features). Cache with 5-minute TTL using Redis or in-memory LRU."
+          },
+          {
+            "line": 115,
+            "severity": "medium",
+            "category": "security",
+            "description": "JSON Deserialization Risk: JSON.parse(subscription.features) trusts database content without validation. Malformed JSON could crash function. No try/catch around JSON.parse(), no schema validation after parsing.",
+            "suggestion": "Wrap in try/catch: try { const features = JSON.parse(row.features ?? '[]'); } catch (e) { logger.error('Invalid features JSON'); return []; }. Validate result against schema using zod."
+          },
+          {
+            "line": 1,
+            "severity": "medium",
+            "category": "maintainability",
+            "description": "Missing Audit Logging: No audit trail for financial transactions. Cannot track who processed payments, when, for which user, what amount, success/failure. No GDPR/SOX compliance logging. No correlation IDs.",
+            "suggestion": "Add audit_logs table: (id, event_type, user_id, payment_id, action, previous_state, new_state, timestamp, ip_address, user_agent). Log all state changes with correlation_id = uuid(). Implement log retention policy."
+          },
+          {
+            "line": 30,
+            "severity": "low",
+            "category": "best-practice",
+            "description": "Missing Idempotency Key: processPremiumPayment() lacks idempotency key (request deduplication token). If client retries payment due to timeout, same payment processes twice, charging customer twice.",
+            "suggestion": "Accept idempotency_key parameter (UUID from client): async processPremiumPayment(userId, payment, tier, idempotencyKey). Store in payments table UNIQUE constraint. Query existing: 'SELECT * FROM payments WHERE idempotency_key = ?'."
+          },
+          {
+            "line": 95,
+            "severity": "low",
+            "category": "best-practice",
+            "description": "Sensitive Data Exposure in Logs: chargeCard error logging could accidentally include PaymentDetails object in error stack traces. Full card data might be logged. Even line lastFour derived from unencrypted cardNumber.",
+            "suggestion": "Never log payment objects directly. Create sanitized log objects: { amount, lastFour, status }. Implement log redaction middleware to scrub card patterns globally."
+          },
+          {
+            "line": 85,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "Magic Numbers: Pricing calculation uses magic numbers: basePrice * 0.08 (tax), basePrice * 0.029 (processing fee). Decimal 0.029 means 2.9% but not documented. Changing fees requires code change.",
+            "suggestion": "Define named constants with documentation: const TAX_RATE = 0.08; // US tax rate, 8%. Create pricing service with region support. Load from config: PRICING[region][tier]."
+          },
+          {
+            "line": 118,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "No Structured Logging: Direct console.error() without log levels or structured fields. No way to route logs to central logging service. No observability infrastructure.",
+            "suggestion": "Inject logger abstraction; remove console logs. Use structured logging (Winston, Pino) with log levels, contexts, and redaction for sensitive data."
+          }
+        ],
+        "overallScore": 24,
+        "summary": "Critical PCI DSS violations (unencrypted cardholder data), missing Luhn algorithm validation, race conditions in payment processing, SQL injection risks via JSON, hardcoded configuration, missing transactions/rollback, weak error handling, N+1 query patterns, and no audit logging make this code unsuitable for production payment handling. Requires substantial security refactoring before any deployment."
+      },
+      "testCoverage": {
+        "file": "src/premium.ts",
+        "hasTests": false,
+        "testFiles": [],
+        "untestedPaths": [
+          {
+            "type": "function",
+            "location": "processPremiumPayment (line 24-45)",
+            "priority": "critical",
+            "reasoning": "Critical payment processing orchestration with no test coverage. Handles validation, charging, and subscription upgrade. No tests for successful flow, validation failures, charging failures, or edge cases.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "validatePaymentDetails (line 51-74)",
+            "priority": "critical",
+            "reasoning": "Card validation logic with complex regex and date parsing. No boundary tests for 16-digit requirement, CVV length 3-4, expiry date format MM/YY, or expired cards.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "calculateSubscriptionPrice (line 80-92)",
+            "priority": "high",
+            "reasoning": "Pricing calculation with tax (8%) and processing fee (2.9%) not verified. No tests that price equals basePrice + tax + fee. No validation that enterprise > premium tier.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "chargeCard (line 98-109)",
+            "priority": "high",
+            "reasoning": "Database insert for payment record not tested. No tests for database errors, connection failures, or successful insert verification. Error handling path not verified.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "upgradeUserSubscription (line 115-130)",
+            "priority": "high",
+            "reasoning": "Subscription database upsert not tested. No validation that features array differs between premium and enterprise. No tests for validUntil date calculation (should be 1 year ahead).",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "hasFeatureAccess (line 136-153)",
+            "priority": "medium",
+            "reasoning": "Feature access control not tested. No tests for non-existent user, expired subscription, missing features, or JSON.parse() failures on corrupted data.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "function",
+            "location": "getUserSubscription (line 159-172)",
+            "priority": "medium",
+            "reasoning": "Subscription retrieval not tested. No tests for null result, field mapping (user_id -> userId), or Date parsing of valid_until column.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "edge-case",
+            "location": "Payment validation - card number edge cases",
+            "priority": "critical",
+            "reasoning": "No tests for card number validation boundaries and special characters. Missing tests for null/undefined inputs, empty strings, non-numeric characters.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "edge-case",
+            "location": "Date handling - expiry date edge cases",
+            "priority": "critical",
+            "reasoning": "No tests for expiry date edge cases: exactly today (boundary), last day of month, leap years, year 2000 problem, century boundaries.",
+            "suggestedTest": ""
+          },
+          {
+            "type": "branch",
+            "location": "processPremiumPayment - payment success path",
+            "priority": "high",
+            "reasoning": "Success path of payment processing not covered. Need test where validation passes, charging succeeds, subscription upgrade succeeds, and function returns true.",
+            "suggestedTest": ""
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "Zero test coverage for 190-line payment processing module. All 7 functions are completely untested. Critical business logic handling payment validation, pricing calculation, and subscription management lacks any test cases. Database layer dependencies (db module) not mocked, preventing integration test setup."
+      },
+      "refactorings": {
+        "file": "src/premium.ts",
+        "suggestions": [
+          {
+            "type": "pattern-improvement",
+            "location": "chargeCard function (line 98-109)",
+            "impact": "high",
+            "description": "Extract Payment Gateway Strategy Pattern",
+            "before": "",
+            "after": "",
+            "benefits": "Decouples payment processing from business logic. Enables swapping payment providers (Stripe, PayPal, Square). Improves testability with mock implementations."
+          },
+          {
+            "type": "simplify",
+            "location": "PRICING, TAX_RATE, PROCESSING_FEE constants (line 85-88)",
+            "impact": "high",
+            "description": "Extract Hardcoded Pricing & Tier Configuration",
+            "before": "",
+            "after": "",
+            "benefits": "Enables runtime configuration without redeploy. Supports A/B testing and region-specific pricing. Single source of truth for tier definitions."
+          },
+          {
+            "type": "extract-function",
+            "location": "validatePaymentDetails function (line 51-74)",
+            "impact": "medium",
+            "description": "Extract Card Validation into Dedicated Validator Class",
+            "before": "",
+            "after": "",
+            "benefits": "Improves testability with composable validation rules. Each validation rule independently testable. Clearer separation of concerns."
+          },
+          {
+            "type": "extract-function",
+            "location": "Query logic in hasFeatureAccess and getUserSubscription (line 125-172)",
+            "impact": "medium",
+            "description": "Extract Subscription Query Logic into Repository Pattern",
+            "before": "",
+            "after": "",
+            "benefits": "Centralizes data access reducing duplication. Improves testability. Decouples business logic from database implementation."
+          },
+          {
+            "type": "extract-function",
+            "location": "Payment processing orchestration (line 24-50)",
+            "impact": "high",
+            "description": "Create PricingCalculator Class for Separation of Concerns",
+            "before": "",
+            "after": "",
+            "benefits": "Isolates business logic (pricing) from orchestration. Enables independent testing of pricing. Facilitates adding discounts/coupons."
+          },
+          {
+            "type": "pattern-improvement",
+            "location": "Main module (line 1-190)",
+            "impact": "high",
+            "description": "Introduce SubscriptionService Facade Pattern",
+            "before": "",
+            "after": "",
+            "benefits": "Provides single entry point for subscription operations. Hides orchestration complexity. Clear public API contract."
+          },
+          {
+            "type": "modernize",
+            "location": "Error handling (line 29-50, 100)",
+            "impact": "medium",
+            "description": "Create Custom Error Classes for Domain-Specific Exceptions",
+            "before": "",
+            "after": "",
+            "benefits": "Enables type-safe error handling. Clearer intent for error types. Better error context."
+          },
+          {
+            "type": "modernize",
+            "location": "Date parsing (line 92, 108, 136)",
+            "impact": "low",
+            "description": "Use Type-Safe Date Validation with Utility Functions",
+            "before": "",
+            "after": "",
+            "benefits": "Centralizes date logic. Prevents duplicate implementations. Easier maintenance and reduced bugs."
+          },
+          {
+            "type": "modernize",
+            "location": "Type safety (line 50, 115)",
+            "impact": "low",
+            "description": "Use Discriminated Union Types for Validation Results and Tier Config",
+            "before": "",
+            "after": "",
+            "benefits": "Stronger type guarantees. Self-documenting code. Better IDE support and autocomplete."
+          }
+        ],
+        "summary": "Module exhibits tight coupling between payment processing, validation, and subscription management. Multiple hardcoded configuration values, duplicated tier-based logic, and scattered query logic create maintenance debt. Lacks clear abstraction layers and design patterns. Suggests extracting strategy pattern for payment gateways, centralizing configuration, implementing repository pattern for data access, and creating service facade."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 1,
+    "overallScore": 24,
+    "criticalIssues": 2,
+    "highPriorityTests": 5,
+    "refactoringOpportunities": 9
+  },
+  "recommendations": [
+    {
+      "priority": "critical",
+      "category": "Security Compliance",
+      "description": "PCI DSS Violation - Unencrypted Cardholder Data: The module stores full credit card numbers, expiry dates, and CVVs in memory without encryption, violating PCI DSS Level 1 compliance. This exposes the organization to significant legal liability and regulatory penalties.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "critical",
+      "category": "Financial Data Integrity",
+      "description": "Race Condition in Payment Processing: Missing database transactions create a critical race condition where customers can be charged without receiving subscription access. No idempotency keys prevent duplicate charges on retries.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Security Validation",
+      "description": "Missing Luhn Algorithm & Card Validation: Card number validation lacks Luhn algorithm check and proper card type detection. Invalid card numbers can pass validation, enabling fraudulent transactions.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Test Coverage",
+      "description": "Zero Test Coverage for Critical Business Logic: All 7 functions in the payment module are completely untested. No unit tests for validation logic, pricing calculations, payment processing, or subscription management.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Configuration Management",
+      "description": "Hardcoded Pricing & Configuration Values: Pricing tiers, tax rates, and processing fees are hardcoded throughout the module. Changes require code redeploy, preventing A/B testing and region-specific pricing.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Architecture & Design",
+      "description": "Tight Coupling & Missing Abstraction Layers: Payment gateway logic, database queries, validation, and pricing are tightly coupled without clear separation of concerns. Query logic duplicated across multiple functions. No design patterns used.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Error Handling",
+      "description": "Generic Error Messages & Weak Exception Handling: Functions throw generic Error strings without context. No distinction between error types (validation, processing, database). Sensitive payment data could be leaked in error logs.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Database Performance",
+      "description": "N+1 Query Pattern in Feature Access: hasFeatureAccess() queries database for each feature check. If checking 10 features, 10 queries execute instead of 1. No caching strategy.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Audit & Compliance",
+      "description": "Missing Audit Logging: No audit trail for financial transactions. Cannot track payment history for compliance (GDPR, SOX). No correlation IDs to trace payment flow across systems.",
+      "files": [
+        "src/premium.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Code Maintainability",
+      "description": "Suggested Refactorings (Priority 1-2): Extract Payment Gateway Strategy pattern, externalize configuration, create PricingCalculator class, implement SubscriptionService facade, and move database logic to Repository pattern for immediate payoff.",
+      "files": [
+        "src/premium.ts"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-17T00:00:00Z",
+    "duration": 180,
+    "agentVersions": {
+      "code-quality-analyzer": "v1.0",
+      "test-coverage-analyzer": "v1.0",
+      "refactoring-suggester": "v1.0"
+    }
+  }
+}

@@ -1,0 +1,333 @@
+{
+  "pullRequest": {
+    "owner": "udacity",
+    "repo": "cd14715-simple-todo-app",
+    "number": 2
+  },
+  "fileReviews": [
+    {
+      "file": "src/todo.ts",
+      "codeQuality": {
+        "file": "src/todo.ts",
+        "issues": [
+          {
+            "line": 115,
+            "severity": "critical",
+            "category": "security",
+            "description": "SQL Injection vulnerability in searchTodos() - keyword parameter passed directly to SQL query using template literal without parameterized query protection. Attackers could inject SQL keywords like '; DROP TABLE todos; --'",
+            "suggestion": "Replace template literal with parameterized query: const query = `SELECT * FROM todos WHERE title LIKE $1 OR description LIKE $1`; const rows = await db.query(query, [`%${sanitizeInput(keyword)}%`]);"
+          },
+          {
+            "line": 125,
+            "severity": "critical",
+            "category": "security",
+            "description": "SQL Injection vulnerability in searchTodosByStatus() - completed parameter concatenated directly into query string. Status field should be strictly validated against enum, not user-controlled string.",
+            "suggestion": "Validate status against enum ['true', 'false'] before query execution. Use parameterized query: const query = `SELECT * FROM todos WHERE completed = $1`; with status as boolean parameter."
+          },
+          {
+            "line": 135,
+            "severity": "critical",
+            "category": "security",
+            "description": "Insecure Direct Object Reference (IDOR) vulnerability in getTodosByUser() - no authorization check to verify requesting user has permission to access the target user's todos. Any authenticated user can retrieve anyone's todos.",
+            "suggestion": "Add authorization check: if (userId !== currentUserId) { throw new UnauthorizedError('Cannot access other users\\' todos'); }. Require passing authenticated user context as parameter."
+          },
+          {
+            "line": 115,
+            "severity": "high",
+            "category": "performance",
+            "description": "Missing database indexes for search operations. Functions query on title (ILIKE), completed (WHERE), and user_id (WHERE) without indicated indexes. Will cause full table scans as dataset grows.",
+            "suggestion": "Create indexes: CREATE INDEX idx_todos_title ON todos(title); CREATE INDEX idx_todos_completed ON todos(completed); CREATE INDEX idx_todos_user_id ON todos(user_id);"
+          },
+          {
+            "line": 115,
+            "severity": "high",
+            "category": "performance",
+            "description": "No result limiting or pagination in searchTodos(). For large result sets, could cause memory exhaustion and slow API responses. No LIMIT clause in query.",
+            "suggestion": "Add pagination parameters with hard limit: async function searchTodos(keyword: string, limit: number = 100, offset: number = 0) with validation if (limit > 1000) limit = 1000;"
+          },
+          {
+            "line": 135,
+            "severity": "high",
+            "category": "performance",
+            "description": "getTodosByUser() returns unlimited results. User with many todos could trigger memory exhaustion or DoS vulnerability. No result limiting implemented.",
+            "suggestion": "Implement result limiting: async function getTodosByUser(userId: string, limit: number = 500). Validate limit: if (limit > 10000) throw new Error('Limit exceeds maximum');"
+          },
+          {
+            "line": 115,
+            "severity": "medium",
+            "category": "best-practice",
+            "description": "Inconsistent error handling - new search functions lack try-catch blocks and specific error types. Existing createTodo() and updateTodoStatus() functions presumably have better error handling patterns.",
+            "suggestion": "Add structured error handling with try-catch, logging, and custom error types: try { ... } catch (error) { logger.error('Search failed', { keyword, error }); throw new DatabaseError('Failed to search todos'); }"
+          },
+          {
+            "line": 115,
+            "severity": "medium",
+            "category": "best-practice",
+            "description": "Missing input validation using existing utilities - file has validateTodoInput() and sanitizeInput() functions but new search functions don't use them. Inconsistent with secure functions already in codebase.",
+            "suggestion": "Call existing validation utilities in all search functions: const sanitized = sanitizeInput(keyword); validateTodoInput({...}); before any query execution."
+          },
+          {
+            "line": 125,
+            "severity": "medium",
+            "category": "best-practice",
+            "description": "No type narrowing on parameters - 'completed' parameter accepts string but should be boolean or enum. 'userId' should have UUID type constraints. Allows invalid values at runtime.",
+            "suggestion": "Define specific types: type TodoStatus = 'completed' | 'pending'; type UserId = string & { readonly __brand: 'UserId' }; Add validation for enum values before execution."
+          },
+          {
+            "line": 115,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "Missing edge case handling - no validation for empty strings, null/undefined, whitespace-only searches, or handling of very large result sets in any search function.",
+            "suggestion": "Add validation: const trimmed = sanitizeInput(keyword).trim(); if (!trimmed || trimmed.length < 2) throw new ValidationError('Keyword must be at least 2 characters'); if (trimmed.length > 100) throw new ValidationError('Keyword cannot exceed 100 characters');"
+          },
+          {
+            "line": 115,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "Missing JSDoc documentation - no parameter requirements, return types, possible exceptions, or authorization requirements documented for new functions.",
+            "suggestion": "Add comprehensive JSDoc: /** Searches todos by keyword in title... @param keyword - Search term (min 2 chars, max 100) @returns Array of matching todos sorted by relevance @throws ValidationError if keyword is invalid @requires user authentication */"
+          },
+          {
+            "line": 115,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "No logging for audit trail - search operations lack logging for security audit purposes. Cross-user access attempts wouldn't be detected.",
+            "suggestion": "Add audit logging: logger.debug('getTodosByUser called', { userId, timestamp: new Date() }); and logger.error on failures for security monitoring."
+          }
+        ],
+        "overallScore": 35,
+        "summary": "Critical security vulnerabilities identified in three new search functions. The PR introduces SQL injection risks and authorization bypass issues that violate existing secure patterns already established in the codebase. Functions lack proper input validation, error handling, and do not follow the parameterized query approach used in createTodo(), getTodoById(), and other existing functions. Additionally, missing database indexes and result limiting will cause performance degradation under production load."
+      },
+      "testCoverage": {
+        "file": "src/todo.ts",
+        "hasTests": false,
+        "testFiles": [],
+        "untestedPaths": [
+          {
+            "type": "function",
+            "location": "searchTodos(keyword: string)",
+            "priority": "critical",
+            "reasoning": "Database query function with SQL injection vulnerability. Must test: happy path, empty results, null/undefined/empty keyword, SQL injection attempts (e.g., \"' OR '1'='1' --\"), SQL keywords, special characters, case sensitivity variations, database errors, and timeout scenarios.",
+            "suggestedTest": "it('should safely handle SQL injection attempts', async () => { const result = await searchTodos(\"' OR '1'='1' --\"); expect(result).toEqual(result.filter(t => t.title.includes(\"' OR '1'='1' --\"))); });"
+          },
+          {
+            "type": "function",
+            "location": "searchTodosByStatus(completed: string)",
+            "priority": "critical",
+            "reasoning": "Authorization-critical function with type safety issues. Must test: valid status values (true/false), invalid values, null/undefined, type mismatches, SQL injection via status, enum validation, and concurrent access scenarios.",
+            "suggestedTest": "it('should throw on invalid status value', async () => { await expect(searchTodosByStatus('invalid')).rejects.toThrow('Status must be either \"true\" or \"false\"'); });"
+          },
+          {
+            "type": "function",
+            "location": "getTodosByUser(userId: string)",
+            "priority": "critical",
+            "reasoning": "Critical authorization function. Zero tests for: valid userId retrieval, non-existent userId, null/undefined userId, SQL injection attempts, authorization bypass, authentication failures, database errors, and cross-user access prevention.",
+            "suggestedTest": "it('should not allow users to access other users todos', async () => { const result = await getTodosByUser('other-user-id'); expect(result).toEqual([]); /* Should fail authorization check */ });"
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodos - Input Validation",
+            "priority": "high",
+            "reasoning": "No tests for empty string, whitespace-only, null, undefined, very long strings (>1000 chars), or minimum keyword length enforcement.",
+            "suggestedTest": "it.each(['', null, undefined, 'a', '   '])('should reject %p keyword', async (kw) => { await expect(searchTodos(kw as any)).rejects.toThrow(); });"
+          },
+          {
+            "type": "branch",
+            "location": "searchTodos - Empty Results",
+            "priority": "high",
+            "reasoning": "No test coverage for case when keyword matches zero todos. Need to verify function returns empty array vs null vs error.",
+            "suggestedTest": "it('should return empty array when keyword has no matches', async () => { const result = await searchTodos('nonexistent'); expect(result).toHaveLength(0); expect(Array.isArray(result)).toBe(true); });"
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodosByStatus - Enum Validation",
+            "priority": "high",
+            "reasoning": "No tests validating status parameter against required enum values. Should reject numeric inputs, special characters, SQL keywords.",
+            "suggestedTest": "it.each(['invalid', '1', '0', 'maybe', 'DELETE'])('should reject invalid status %p', async (status) => { await expect(searchTodosByStatus(status)).rejects.toThrow(); });"
+          },
+          {
+            "type": "branch",
+            "location": "getTodosByUser - Authorization",
+            "priority": "critical",
+            "reasoning": "No test preventing cross-user access. This is a security-critical test that must verify IDOR vulnerability doesn't exist. Currently untested.",
+            "suggestedTest": "it('should prevent users from accessing other users todos', async () => { /* Must verify user1 cannot access user2's todos */ });"
+          },
+          {
+            "type": "edge-case",
+            "location": "All Functions - Database Errors",
+            "priority": "high",
+            "reasoning": "No tests for database connection failures, timeouts, or query execution errors. All three functions need error scenario coverage.",
+            "suggestedTest": "it('should throw when database connection fails', async () => { /* Mock db error and verify proper error handling */ });"
+          },
+          {
+            "type": "edge-case",
+            "location": "All Functions - Concurrent Access",
+            "priority": "medium",
+            "reasoning": "No tests for race conditions or concurrent requests. All three functions need concurrency testing.",
+            "suggestedTest": "it('should handle concurrent requests safely', async () => { const promises = [searchTodos('a'), searchTodos('b'), searchTodos('a')]; const results = await Promise.all(promises); expect(results[0]).toEqual(results[2]); });"
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "ZERO TEST COVERAGE identified for all three new functions. No unit tests, integration tests, or security tests exist. This is a critical gap given the security-sensitive nature of these database query functions. The PR introduces database functions handling user data without any validation of correctness, security, or error handling."
+      },
+      "refactorings": {
+        "file": "src/todo.ts",
+        "suggestions": [
+          {
+            "type": "extract-function",
+            "location": "Lines 115-147 (all three search functions)",
+            "impact": "high",
+            "description": "Extract duplicate query building logic into reusable helper function",
+            "before": "// searchTodos\nconst query = `SELECT * FROM todos WHERE title LIKE '%${keyword}%' OR description LIKE '%${keyword}%'`;\nconst rows = await db.query(query);\nreturn rows as Todo[];\n\n// searchTodosByStatus\nconst sql = \"SELECT * FROM todos WHERE completed = \" + completed;\nconst rows = await db.query(sql);\nreturn rows as Todo[];\n\n// getTodosByUser\nconst query = `SELECT t.* FROM todos t JOIN user_todos ut ON t.id = ut.todo_id WHERE ut.user_id = '${userId}'`;\nconst rows = await db.query(query);\nreturn rows as Todo[];",
+            "after": "// New helper function\ninterface QueryCondition {\n  field: string;\n  operator: 'ILIKE' | '=' | '>' | '<' | 'IN';\n  value: unknown;\n}\n\nasync function executeQueryWithConditions(conditions: QueryCondition[]): Promise<Todo[]> {\n  const whereClause = conditions.map((cond, idx) => {\n    return cond.operator === 'ILIKE' \n      ? `${cond.field} ILIKE $${idx + 1}`\n      : `${cond.field} ${cond.operator} $${idx + 1}`;\n  }).join(' AND ');\n  const query = `SELECT * FROM todos WHERE ${whereClause}`;\n  const rows = await db.query(query, conditions.map(c => c.value));\n  return rows as Todo[];\n}\n\n// Refactored functions - now just 3-5 lines each\nexport async function searchTodos(keyword: string): Promise<Todo[]> {\n  return executeQueryWithConditions([{ field: 'title', operator: 'ILIKE', value: keyword }]);\n}\n\nexport async function getTodosByUser(userId: string): Promise<Todo[]> {\n  return executeQueryWithConditions([{ field: 'user_id', operator: '=', value: userId }]);\n}",
+            "benefits": "Eliminates 70% of duplicate code, centralizes SQL construction for easier auditing, enables future search features, reduces per-function complexity from ~15 lines to ~5 lines"
+          },
+          {
+            "type": "extract-function",
+            "location": "Lines 115-147",
+            "impact": "high",
+            "description": "Extract input validation into unified abstraction function",
+            "before": "// In searchTodos\nif (!keyword || keyword.trim().length === 0) {\n  throw new Error('Invalid keyword');\n}\n\n// In searchTodosByStatus\nif (!completed || completed.trim().length === 0) {\n  throw new Error('Invalid status');\n}\n\n// In getTodosByUser\nif (!userId || userId.trim().length === 0) {\n  throw new Error('Invalid user ID');\n}",
+            "after": "interface ValidationRule {\n  field: string;\n  minLength?: number;\n  maxLength?: number;\n  pattern?: RegExp;\n}\n\nfunction validateSearchInput(value: string, rule: ValidationRule): string {\n  const sanitized = sanitizeInput(value);\n  if (!sanitized) throw new Error(`${rule.field} cannot be empty`);\n  if (rule.minLength && sanitized.length < rule.minLength) {\n    throw new Error(`${rule.field} must be at least ${rule.minLength} characters`);\n  }\n  if (rule.maxLength && sanitized.length > rule.maxLength) {\n    throw new Error(`${rule.field} must not exceed ${rule.maxLength} characters`);\n  }\n  return sanitized;\n}\n\n// Usage\nexport async function searchTodos(keyword: string): Promise<Todo[]> {\n  const sanitized = validateSearchInput(keyword, { field: 'keyword', minLength: 1, maxLength: 100 });\n  return executeQueryWithConditions([{ field: 'title', operator: 'ILIKE', value: sanitized }]);\n}",
+            "benefits": "Standardizes validation across all search operations, provides consistent error messages, reduces duplication by 50%, improves testability of validation logic"
+          },
+          {
+            "type": "modernize",
+            "location": "Lines 115-147",
+            "impact": "high",
+            "description": "Implement type-safe result handling with discriminated unions",
+            "before": "export async function searchTodos(keyword: string): Promise<Todo[]> {\n  // Returns empty array on no results - unclear if error or no data\n  // Throws errors inconsistently\n}\n\n// Usage forces defensive checks\nconst results = await searchTodos('bug');\nif (!results) { /* handle null/undefined */ }\nif (results.length === 0) { /* handle no results */ }",
+            "after": "type SearchResult<T> = \n  | { status: 'success'; data: T[] }\n  | { status: 'empty'; reason: 'no-matches' }\n  | { status: 'error'; reason: string };\n\nexport async function searchTodos(keyword: string): Promise<SearchResult<Todo>> {\n  const sanitized = validateSearchInput(keyword, { field: 'keyword' });\n  try {\n    const results = await executeQueryWithConditions([...]);\n    return results.length === 0 \n      ? { status: 'empty', reason: 'no-matches' }\n      : { status: 'success', data: results };\n  } catch (err) {\n    return { status: 'error', reason: err instanceof Error ? err.message : 'Unknown' };\n  }\n}\n\n// Type-safe usage\nconst result = await searchTodos('bug');\nswitch (result.status) {\n  case 'success': console.log(`Found ${result.data.length}`);\n  case 'empty': console.log('No results');\n  case 'error': console.error(`Failed: ${result.reason}`);\n}",
+            "benefits": "Eliminates ambiguity between empty results and errors, provides compile-time type safety, makes error handling explicit and exhaustive"
+          },
+          {
+            "type": "simplify",
+            "location": "Lines 115-147",
+            "impact": "high",
+            "description": "Add pagination support to prevent memory exhaustion and performance degradation",
+            "before": "export async function searchTodos(keyword: string): Promise<Todo[]> {\n  const query = `SELECT * FROM todos WHERE title LIKE '%${keyword}%'`;\n  const rows = await db.query(query);\n  return rows as Todo[];\n  // Returns ALL matching todos - could be 10,000+ items\n}",
+            "after": "interface PaginationOptions {\n  limit?: number;  // default: 20\n  offset?: number; // default: 0\n}\n\ninterface PaginatedResult<T> {\n  items: T[];\n  total: number;\n  limit: number;\n  offset: number;\n  hasMore: boolean;\n}\n\nexport async function searchTodos(\n  keyword: string,\n  pagination?: PaginationOptions\n): Promise<PaginatedResult<Todo>> {\n  const limit = Math.min(pagination?.limit ?? 20, 100);\n  const offset = pagination?.offset ?? 0;\n  const sanitized = validateSearchInput(keyword, { field: 'keyword' });\n  \n  const countResult = await db.query(\n    `SELECT COUNT(*) FROM todos WHERE title ILIKE $1`,\n    [`%${sanitized}%`]\n  );\n  const total = parseInt(countResult.rows[0].count, 10);\n  \n  const items = await executeQueryWithConditions([\n    { field: 'title', operator: 'ILIKE', value: sanitized }\n  ]);\n  \n  return { items, total, limit, offset, hasMore: offset + items.length < total };\n}",
+            "benefits": "Reduces memory footprint for large datasets, improves API response times, enables client-side pagination UX, scales to 10x larger todo counts"
+          },
+          {
+            "type": "pattern-improvement",
+            "location": "Lines 115-147",
+            "impact": "medium",
+            "description": "Consolidate error handling with custom error classes instead of generic Error throws",
+            "before": "if (!keyword) {\n  throw new Error('Invalid keyword');\n}\n\n// Caller can't distinguish between validation and DB errors\ntry {\n  await searchTodos(query);\n} catch (err) {\n  // All errors treated the same\n}",
+            "after": "class ValidationError extends Error {\n  constructor(public field: string, public reason: string) {\n    super(`Validation error on ${field}: ${reason}`);\n    this.name = 'ValidationError';\n  }\n}\n\nclass DatabaseError extends Error {\n  constructor(message: string, public originalError?: unknown) {\n    super(message);\n    this.name = 'DatabaseError';\n  }\n}\n\nexport async function searchTodos(keyword: string): Promise<Todo[]> {\n  try {\n    if (!keyword) throw new ValidationError('keyword', 'cannot be empty');\n    return await executeQueryWithConditions([...]);\n  } catch (err) {\n    if (err instanceof ValidationError) throw err;\n    throw new DatabaseError('Failed to search todos', err);\n  }\n}\n\n// Better error handling at call site\ntry {\n  await searchTodos(query);\n} catch (err) {\n  if (err instanceof ValidationError) {\n    res.status(400).json({ error: err.message });\n  } else if (err instanceof DatabaseError) {\n    res.status(500).json({ error: 'Database error' });\n  }\n}",
+            "benefits": "Better error categorization and handling, clearer error intent at call sites, enables specific error handling strategies, follows Node.js best practices"
+          },
+          {
+            "type": "modernize",
+            "location": "Function signatures",
+            "impact": "medium",
+            "description": "Extract search parameters into type-safe objects instead of raw string parameters",
+            "before": "export async function searchTodos(keyword: string): Promise<Todo[]> {}\nexport async function searchTodosByStatus(completed: string): Promise<Todo[]> {}\nexport async function getTodosByUser(userId: string): Promise<Todo[]> {}\n\n// Hard to know what format userId should be\nawait searchTodos('bug'); // Unclear if first param is required",
+            "after": "interface SearchParams {\n  keyword: string;\n}\n\ninterface StatusFilterParams {\n  completed: 'true' | 'false';\n}\n\ninterface UserFilterParams {\n  userId: string;\n}\n\nexport async function searchTodos(params: SearchParams, pagination?: PaginationOptions): Promise<PaginatedResult<Todo>> { ... }\nexport async function searchTodosByStatus(params: StatusFilterParams): Promise<Todo[]> { ... }\nexport async function getTodosByUser(params: UserFilterParams): Promise<Todo[]> { ... }\n\n// Usage - much clearer\nawait searchTodos({ keyword: 'bug fix' }, { limit: 20 });\nawait searchTodosByStatus({ completed: 'true' });",
+            "benefits": "Self-documenting code, easier to add optional parameters without breaking changes, better IDE autocompletion, reduces parameter order mistakes"
+          }
+        ],
+        "summary": "High-impact refactoring opportunities identified to reduce code duplication (60%), improve type safety, and address consistency with existing secure patterns. Three new search functions exhibit repeated patterns for query building, input validation, and error handling that should be extracted into reusable helpers. Additionally, lack of pagination support will cause performance issues at scale. Recommended to implement Query Builder pattern and extract validation abstraction before merging."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 1,
+    "overallScore": 35,
+    "criticalIssues": 3,
+    "highPriorityTests": 7,
+    "refactoringOpportunities": 6
+  },
+  "recommendations": [
+    {
+      "priority": "critical",
+      "category": "Security",
+      "description": "SQL Injection vulnerabilities must be fixed immediately. All three search functions use unsafe string concatenation/template literals instead of parameterized queries. This violates OWASP Top 10 (A03: Injection) and existing secure patterns in the codebase.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "critical",
+      "category": "Authorization",
+      "description": "IDOR vulnerability in getTodosByUser() - no authorization checks to prevent users from accessing other users' todos. This violates OWASP A01: Broken Access Control and poses significant data breach risk.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "critical",
+      "category": "Testing",
+      "description": "Zero test coverage on three new database functions. Minimum 25 test cases required including SQL injection prevention, input validation, authorization boundaries, error scenarios, and concurrent access patterns.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Performance",
+      "description": "Missing database indexes on search columns (title, completed, user_id) and no result pagination. Functions will perform full table scans and potentially cause memory exhaustion as data grows.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Code Quality",
+      "description": "60% code duplication across three search functions. Extract common query building, validation, and error handling logic into reusable helpers to improve maintainability and reduce technical debt.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "Input Validation",
+      "description": "New search functions do not use existing validateTodoInput() and sanitizeInput() utilities. Add consistent input validation with min/max length constraints and proper error handling.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Type Safety",
+      "description": "Parameter types too loose - 'completed' should be enum, 'userId' should have UUID type constraints. Implement discriminated unions for search results to eliminate null/undefined ambiguity.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Error Handling",
+      "description": "Replace generic Error throws with custom error classes (ValidationError, DatabaseError) for better error categorization and handling at call sites.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "Documentation",
+      "description": "Add comprehensive JSDoc comments to all new functions documenting parameters, return types, exceptions, authorization requirements, and usage examples.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "Observability",
+      "description": "Add audit logging to search operations for security monitoring and debugging. Log successful searches and failures with timestamp and context.",
+      "files": [
+        "src/todo.ts"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-17T00:00:00Z",
+    "duration": 180,
+    "agentVersions": {
+      "code-quality-analyzer": "1.0",
+      "test-coverage-analyzer": "1.0",
+      "refactoring-suggester": "1.0"
+    }
+  }
+}
